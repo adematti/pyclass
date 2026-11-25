@@ -181,6 +181,35 @@ def test_fourier():
         assert func(np.array([[0., 1.0]] * 3, dtype='f4')).dtype.itemsize == 4
     k, z, pk = fo.table()
     assert pk.shape == (k.size, z.size)
+    # (k, z) layout of pk_kz for array k and z
+    k, z = np.logspace(-3, 0, 20), np.array([0., 1., 3.])
+    pk = fo.pk_kz(k, z)
+    for iz, zz in enumerate(z):
+        assert np.allclose(pk[:, iz], fo.pk_kz(k, zz), rtol=1e-10, atol=0.)
+    for ik, kk in enumerate(k):
+        assert np.allclose(pk[ik], fo.pk_kz(kk, z), rtol=1e-10, atol=0.)
+
+
+def test_hmcode():
+    # hmcode_version is read (CLASS >= 3.3), non-linear scale
+    import warnings
+    pks = {}
+    for version in ['2016', '2020']:
+        with warnings.catch_warnings():
+            warnings.simplefilter('error')  # unread parameters raise
+            cosmo = ClassEngine({'non_linear': 'hmcode', 'hmcode_version': version, 'z_max_pk': 5., 'P_k_max_h/Mpc': 5., 'hmcode_min_k_max': 80.})
+        fo = Fourier(cosmo)
+        assert fo.non_linear_method == 'hmcode'
+        assert fo.hmcode_version == {'2016': '2015', '2020': '2020'}[version]
+        k, z, pk = fo.table(non_linear=True)
+        assert z.max() >= 5.
+        k_nl = fo.nonlinear_scale([0., 1.])
+        assert k_nl.shape == (2,) and np.all(k_nl > 0.)
+        assert fo.nonlinear_scale(0.).ndim == 0
+        pks[version] = fo.pk_kz(1., [0., 2.], non_linear=True)
+    assert not np.allclose(pks['2016'], pks['2020'], rtol=1e-3)
+    fo = Fourier(ClassEngine({}))
+    assert fo.hmcode_version is None and fo.non_linear_method is None
 
 
 def test_sigma8():
@@ -266,7 +295,8 @@ def test_classy():
     pk_ref, k_ref, z_ref = cosmo.get_Weyl_pk_and_k_and_z(nonlinear=False)
     pk_ref_2, k_ref, z_ref = cosmo.get_pk_and_k_and_z(nonlinear=False)
     print(pk_ref[:, -1] / pk_ref_2[:, -1])
-    cosmo = ClassEngine({'z_pk': '1, 2, 3', 'gauge': 'newton'})
+    # same outputs as the classy run above: other outputs (e.g. C_ell) extend the k grid past P_k_max, which classy's tables cut
+    cosmo = ClassEngine({'z_pk': '1, 2, 3', 'output': 'dTk, mPk', 'gauge': 'newton'})
     ba = Background(cosmo)
     rho_m = 3. / 2. * ba.rho_m(0.) / ba._RH0_
     print(rho_m**2)
@@ -533,6 +563,7 @@ if __name__ == '__main__':
     test_transfer()
     test_harmonic()
     test_fourier()
+    test_hmcode()
     test_sigma8()
     test_axiclass()
     test_mochiclass()

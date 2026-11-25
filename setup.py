@@ -141,8 +141,11 @@ class custom_build_ext(build_ext):
                 for include in find_include(branch):
                     extension.include_dirs.insert(0, os.path.join(build_dir, include))
 
-                for external in ['heating', 'HyRec2020', 'RecfastCLASS']:
-                    extension.include_dirs.insert(0, os.path.join(build_dir, 'external', external))
+                # Halofit and HMcode are in external/ for CLASS >= 3.3
+                for external in ['heating', 'HyRec2020', 'RecfastCLASS', 'Halofit', 'HMcode']:
+                    external = os.path.join(build_dir, 'external', external)
+                    if os.path.isdir(external):
+                        extension.include_dirs.insert(0, external)
                 extension.library_dirs.insert(0, library_dir)
                 extension.libraries.insert(0, 'class')
                 # extension.include_dirs = self.include_dirs + extension.include_dirs
@@ -212,6 +215,16 @@ def find_compiler():
     return compiler
 
 
+def find_cxx_compiler(compiler):
+    """C++ compiler, used by CLASS >= 3.3 for some of its source files."""
+    cxx = os.getenv('CXX', None)
+    if cxx is None:
+        cxx = sysconfig.get_config_vars().get('CXX', None)
+    if cxx is None:
+        cxx = 'clang++' if compiler_is_clang(compiler) else 'g++'
+    return cxx
+
+
 def compiler_is_clang(compiler):
     if compiler == 'clang':
         return True
@@ -239,14 +252,21 @@ def classy_extension_config(branch):
     # determine if swig needs to be called
     config['sources'] = [os.path.join(package_basename, branch, 'binding.pyx')]
     os.environ.setdefault('CC', compiler)
+    os.environ.setdefault('CXX', find_cxx_compiler(compiler))
     if compiler_is_clang(compiler):
         # see https://github.com/lesgourg/class_public/issues/405
         os.environ.setdefault('OMPFLAG', '-Xclang -fopenmp')
         os.environ.setdefault('CCFLAG', os.environ.get('CFLAGS', ''))  # no -fPIC
         os.environ.setdefault('LDFLAG', '-fPIC -lomp')
         config['extra_link_args'] += ['-lomp']
+        cxx_runtime = 'c++'
     else:
         config['extra_link_args'] += ['-lgomp']
+        cxx_runtime = 'stdc++'
+    # CLASS >= 3.3 (e.g. base) has C++ objects (std::thread parallelisation) in libclass.a:
+    # link the C++ runtime and pthread; harmless for pure-C CLASS versions
+    config['libraries'] += [cxx_runtime]
+    config['extra_link_args'] += ['-pthread']
     if compiler in ['cc', 'icc']:
         # see https://github.com/lesgourg/class_public/issues/40
         config['libraries'] += ['irc', 'svml', 'imf']

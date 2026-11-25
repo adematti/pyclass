@@ -9,6 +9,7 @@
 DEF _MAX_NUMBER_OF_K_FILES_ = 30
 DEF _MAXTITLESTRINGLENGTH_ = 8000
 DEF _FILENAMESIZE_ = 256
+DEF _BASEPATHSIZE_ = 1000
 DEF _LINE_LENGTH_MAX_ = 1024
 DEF _ARGUMENT_LENGTH_MAX_ = 1024
 DEF _ERRORMSGSIZE_ = 2048
@@ -29,11 +30,11 @@ cdef extern from "class.h":
 
     ctypedef char ErrorMsg[_ERRORMSGSIZE_]
 
-    ctypedef char FileName[_FILENAMESIZE_]
+    ctypedef char FileName[_FILENAMESIZE_ + _BASEPATHSIZE_]
 
     cdef enum interpolation_method:
         inter_normal
-        inter_growing_closeby
+        inter_closeby
 
     cdef enum vecback_format:
         short_info
@@ -60,6 +61,14 @@ cdef extern from "class.h":
     cdef enum pk_outputs:
         pk_linear
         pk_nonlinear
+        pk_numerical_nowiggle
+        pk_analytic_nowiggle
+
+    cdef enum hmcode_version:
+        hmcode_version_2015
+        hmcode_version_2020
+        hmcode_version_2020_unfitted
+        hmcode_version_2020_baryonic
 
     cdef enum out_sigmas:
         out_sigma
@@ -443,10 +452,12 @@ cdef extern from "class.h":
         short has_pk_m
         short has_pk_cb
         int method
+        hmcode_version hm_version
         int ic_size
         int ic_ic_size
         int k_size
         int ln_tau_size
+        int ln_tau_size_nl
         int tau_size
         int index_tau_min_nl
         double * k
@@ -456,6 +467,7 @@ cdef extern from "class.h":
         double ** ln_pk_l
         double ** ln_pk_nl
         double * sigma8
+        double ** k_nl
         int index_pk_m
         int index_pk_cb
         int index_pk_total
@@ -613,15 +625,7 @@ cdef extern from "class.h":
         double ** sources,
         double * source) nogil
 
-    int fourier_hmcode_sigma8_at_z(void* pba, void* pfo, double z, double* sigma_8, double* sigma_8_cb) nogil
-    int fourier_hmcode_sigmadisp_at_z(void* pba, void* pfo, double z, double* sigma_disp, double* sigma_disp_cb) nogil
-    int fourier_hmcode_sigmadisp100_at_z(void* pba, void* pfo, double z, double* sigma_disp_100, double* sigma_disp_100_cb) nogil
-    int fourier_hmcode_sigmaprime_at_z(void* pba, void* pfo, double z, double* sigma_prime, double* sigma_prime_cb) nogil
-    int fourier_hmcode_window_nfw(void* pfo, double k, double rv, double c, double* window_nfw) nogil
-
     int fourier_k_nl_at_z(void* pba, void* pfo, double z, double* k_nl, double* k_nl_cb) nogil
-
-    int harmonic_firstline_and_ic_suffix(void *ppt, int index_ic, char first_line[_LINE_LENGTH_MAX_], FileName ic_suffix) nogil
 
     int harmonic_fast_pk_at_kvec_and_zvec(
                   void * pba,

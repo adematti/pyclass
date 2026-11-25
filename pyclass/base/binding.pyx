@@ -1907,6 +1907,50 @@ cdef class Fourier:
         def __get__(self):
           return self.fo.has_pk_cb == _TRUE_
 
+    property non_linear_method:
+        r"""Non-linear method: ``None``, 'halofit' or 'hmcode'."""
+        def __get__(self):
+            return {nl_none: None, nl_halofit: 'halofit', nl_HMcode: 'hmcode'}[self.fo.method]
+
+    property hmcode_version:
+        r"""HMcode version actually used ('2015' (= 2016), '2020', '2020_unfitted', '2020_baryonic_feedback'), ``None`` if HMcode is not used."""
+        def __get__(self):
+            if self.fo.method != nl_HMcode:
+                return None
+            return {hmcode_version_2015: '2015', hmcode_version_2020: '2020',
+                    hmcode_version_2020_unfitted: '2020_unfitted', hmcode_version_2020_baryonic: '2020_baryonic_feedback'}[self.fo.hm_version]
+
+    @flatarray()
+    @cython.boundscheck(False)
+    def nonlinear_scale(self, double[:] z, of='delta_m'):
+        r"""
+        Return the wavenumber :math:`k_\mathrm{NL}(z)` of the non-linearity scale, as defined by Halofit or HMcode, in :math:`h/\mathrm{Mpc}`.
+
+        Parameters
+        ----------
+        z : array_like
+            Redshifts.
+
+        of : string, default='delta_m'
+            Either 'delta_m' for the scale computed from the matter power spectrum
+            or 'delta_cb' for the cold dark matter + baryons power spectrum.
+
+        Returns
+        -------
+        k_nl : numpy.ndarray
+        """
+        if not self.has_non_linear:
+            raise ClassRuntimeError('No non-linear power spectrum computed; add e.g. "halofit" or "hmcode" in "non_linear"')
+        cdef int cb = self._check_pk_of(of) == 'delta_cb'
+        cdef int iz, z_size = z.size
+        cdef double k_nl = 0., k_nl_cb = 0.
+        cdef double[:] toret = np.empty(z_size, dtype=np.float64)
+        for iz in range(z_size):
+            if fourier_k_nl_at_z(self.ba, self.fo, z[iz], &k_nl, &k_nl_cb) == _FAILURE_:
+                raise ClassRuntimeError(self.fo.error_message.decode())
+            toret[iz] = k_nl_cb if cb else k_nl
+        return np.asarray(toret) / self.ba.h
+
     property sigma8_m:
         r"""Current r.m.s. of matter perturbations in a sphere of :math:`8 \mathrm{Mpc}/h`, unitless."""
         def __get__(self):
@@ -2019,7 +2063,8 @@ cdef class Fourier:
 
         toret = pk_cb if self._check_pk_of(of) == 'delta_cb' else pk
         toret[...] *= self.ba.h**3
-        return toret
+        # CLASS fills out_pk[index_z * k_size + index_k]; gridarray expects (k, z) C-ordering
+        return toret.reshape(z_size, k_size).T.ravel()
 
     @cython.boundscheck(False)
     def table(self, non_linear=False, of='delta_m'):
@@ -2061,7 +2106,7 @@ cdef class Fourier:
                 raise ClassRuntimeError('You ask CLASS to return an array of P(k, z) values, but the input parameters sent to CLASS did not require '
                                         'any P(k, z) calculations for z>0; pass either a list of z in "z_pk" or one non-zero value in "z_max_pk"')
         if ln_tau_size < 1:  # non_linear
-            raise ClassRuntimeError('"halofit_nonlinear_min_k_max" or "hmcode_nonlinear_min_k_max" is too small to compute the scale k_NL for non-linear corrections at any of the requested z_pk.')
+            raise ClassRuntimeError('"nonlinear_min_k_max" (or "halofit_min_k_max", "hmcode_min_k_max"; in 1/Mpc) is too small to compute the scale k_NL for non-linear corrections at any of the requested z_pk.')
 
         k = np.array(<double[:self.fo.k_size]> self.fo.k, dtype=np.float64)
         cdef double[:] z = np.empty(ln_tau_size, dtype=np.float64)

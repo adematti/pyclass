@@ -8,18 +8,27 @@ def get_external_files(**kwargs):
     """
     Return the path of external files required for running CLASS.
     They are installed to the package directory, in the ``external`` folder.
+
+    Since CLASS 3.3, CLASS prepends the precision parameter ``base_path`` (by default, the directory
+    where CLASS was compiled) to these file names. Absolute paths are passed here, so ``base_path``
+    is set to an empty string, unless provided by the user (in which case nothing is changed:
+    the user is responsible for providing file names relative to ``base_path``).
     """
     import os
+
+    if 'base_path' in kwargs:
+        return {}
 
     path = os.path.dirname(__file__)
     path = os.path.join(path, 'external')
     toret = {'hyrec_path': os.path.join(path, 'HyRec2020') + os.sep,
              'Galli_file': os.path.join(path, 'heating', 'Galli_et_al_2013.dat'),
-              'sd_external_path': os.path.join(path, 'distortions') + os.sep,
-              'sBBN file': os.path.join(path, 'bbn', 'sBBN_2017.dat')}
+             'sd_external_path': os.path.join(path, 'distortions') + os.sep,
+             'sBBN file': os.path.join(path, 'bbn', 'sBBN_2025.dat')}  # CLASS 3.3 default
     for name in toret:
         if name in kwargs:
             toret[name] = _find_file(kwargs[name])
+    toret['base_path'] = ''
     return toret
 
 
